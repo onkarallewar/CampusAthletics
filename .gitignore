@@ -1,0 +1,37 @@
+venv/
+__pycache__/
+node_modules/
+dist/
+.env
+backend/gemini_key.txt
+# Local databases and runtime data
+*.db
+*.sqlite
+*.sqlite3
+
+# Python environment and cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Local API keys
+gemini_key.txt
+backend/gemini_key.txt
+
+# Frontend generated files
+node_modules/
+dist/
+
+# Python generated files
+.pytest_cache/
+
+# Local backups and inspection artifacts
+A2-backup/
+A2-inspection.txt
+athletics-mvp-source.zip

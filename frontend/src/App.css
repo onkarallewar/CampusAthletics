@@ -1,0 +1,695 @@
+/* ==========================================================================
+   1. Refined Minimalist Mobile Super App View
+   ========================================================================== */
+
+.container--mobile {
+  padding: 16px 20px;
+}
+
+.mobile-wrapper {
+  display: flex;
+  justify-content: center;
+  padding: 0;
+  background: var(--bg-app, #FAFAFA);
+}
+
+.phone-frame {
+  width: 100%;
+  max-width: 390px;
+  height: calc(100vh - 96px);
+  max-height: 740px;
+  min-height: 580px;
+  display: flex;
+  flex-direction: column;
+  background: #FFFFFF;
+  border: 10px solid #09090B;
+  border-radius: 40px;
+  box-shadow: 0 20px 50px -15px rgba(9, 9, 11, 0.22);
+  overflow: hidden;
+}
+
+.phone-statusbar {
+  background: #FFFFFF;
+  color: #09090B;
+  padding: 10px 18px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.phone-statusbar > :last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.phone-notch {
+  width: 84px;
+  height: 20px;
+  border-radius: 999px;
+  background: #09090B;
+}
+
+.phone-header {
+  background: #FFFFFF;
+  color: #09090B;
+  padding: 8px 16px 12px;
+  border-bottom: 1px solid var(--border-subtle, #E4E4E7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.phone-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #09090B;
+  letter-spacing: -0.01em;
+}
+
+.phone-division-badge {
+  background: var(--bg-subtle, #F4F4F5);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  color: var(--text-secondary, #52525B);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.phone-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--bg-app, #FAFAFA);
+  scrollbar-width: thin;
+}
+
+.phone-bottom-nav {
+  background: #FFFFFF;
+  border-top: 1px solid var(--border-subtle, #E4E4E7);
+  padding: 8px 12px 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.phone-nav-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #71717A);
+  border-radius: 8px;
+  padding: 7px 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.phone-nav-btn:hover:not(.active) {
+  background: var(--bg-subtle, #F4F4F5);
+  color: var(--text-primary, #09090B);
+}
+
+.phone-nav-btn.active {
+  background: var(--bg-subtle, #F4F4F5);
+  color: var(--text-primary, #09090B);
+  font-weight: 600;
+}
+
+.phone-home-indicator {
+  width: 110px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong, #D4D4D8);
+  margin: 6px auto 8px;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   2. Mobile Cards & Ticketing
+   ========================================================================== */
+
+.mini-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #52525B);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 4px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mini-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-md, 8px);
+  padding: 12px;
+  margin-bottom: 10px;
+}
+
+.mini-schedule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, #52525B);
+  margin-bottom: 4px;
+}
+
+.mini-game-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-md, 8px);
+  padding: 12px;
+  margin-bottom: 10px;
+  transition: border-color 140ms ease;
+}
+
+.mini-game-card:hover {
+  border-color: var(--border-strong, #D4D4D8);
+}
+
+.mini-game-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary, #09090B);
+}
+
+.mini-game-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted, #71717A);
+  margin: 3px 0 10px;
+}
+
+.mini-game-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mini-game-price {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary, #09090B);
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-game-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   5. Real Mobile / Android TWA Full-Bleed Viewport (<= 640px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .topbar,
+  .phone-statusbar,
+  .phone-home-indicator {
+    display: none;
+  }
+
+  .container,
+  .container--mobile,
+  .mobile-wrapper {
+    padding: 0;
+    margin: 0;
+    max-width: 100%;
+  }
+
+  .phone-frame {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+.mini-game-actions > .btn:first-child {
+  flex: 1;
+  justify-content: center;
+}
+
+/* ==========================================================================
+   3. A9 Fan Concierge Chat UX (Monochrome)
+   ========================================================================== */
+
+.concierge-card {
+  background: #FFFFFF;
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-md, 8px);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.concierge-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary, #09090B);
+  margin-bottom: 4px;
+}
+
+.concierge-subtitle {
+  font-size: 12px;
+  color: var(--text-muted, #71717A);
+  margin: 0 0 10px;
+  line-height: 1.45;
+}
+
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.prompt-chip {
+  background: #FFFFFF;
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  color: var(--ink, #18181B);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prompt-chip:hover:not(:disabled) {
+  background: var(--bg-subtle, #F4F4F5);
+  border-color: var(--border-strong, #D4D4D8);
+}
+
+.prompt-chip:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.prompt-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 10px;
+  margin-bottom: 10px;
+  background: var(--bg-app, #FAFAFA);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-sm, 6px);
+  scrollbar-width: thin;
+}
+
+.chat-empty {
+  font-size: 12px;
+  color: var(--text-muted, #71717A);
+  text-align: center;
+  padding: 14px 8px;
+  line-height: 1.5;
+}
+
+.chat-row {
+  display: flex;
+  width: 100%;
+  animation: fadeSlideIn 200ms ease-out;
+}
+
+.chat-row.user {
+  justify-content: flex-end;
+}
+
+.chat-row.ai {
+  justify-content: flex-start;
+}
+
+.chat-bubble {
+  max-width: 88%;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.chat-bubble.user {
+  background: var(--ink, #18181B);
+  color: #FFFFFF;
+  border-bottom-right-radius: 3px;
+}
+
+.chat-bubble.ai {
+  background: #FFFFFF;
+  color: var(--text-primary, #09090B);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-bottom-left-radius: 3px;
+}
+
+.chat-meta {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle, #E4E4E7);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--text-muted, #71717A);
+}
+
+.mcp-badge {
+  background: var(--bg-subtle, #F4F4F5);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  color: var(--text-secondary, #52525B);
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chat-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-strong, #D4D4D8);
+  border-radius: var(--radius-sm, 6px);
+  font-size: 12.5px;
+  background: #FFFFFF;
+  color: var(--text-primary, #09090B);
+  transition: border-color 140ms ease;
+}
+
+.chat-input:focus {
+  border-color: var(--ink, #18181B);
+  outline: none;
+}
+
+.chat-send-btn {
+  background: var(--ink, #18181B);
+  color: #FFFFFF;
+  border: 1px solid var(--ink, #18181B);
+  border-radius: var(--radius-sm, 6px);
+  padding: 7px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+}
+
+.chat-send-btn:hover:not(:disabled) {
+  background: var(--ink-hover, #27272A);
+  border-color: var(--ink-hover, #27272A);
+}
+
+.chat-send-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.chat-send-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   4. A2 Schedule Assistant Forms & Proposals
+   ========================================================================== */
+
+.schedule-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary, #09090B);
+}
+
+.schedule-demo-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary, #52525B);
+  background: var(--bg-subtle, #F4F4F5);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-sm, 6px);
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.form-grid.compact {
+  grid-template-columns: 1fr;
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.form-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary, #52525B);
+}
+
+.form-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong, #D4D4D8);
+  border-radius: var(--radius-sm, 6px);
+  font-size: 12.5px;
+  background: #FFFFFF;
+  color: var(--text-primary, #09090B);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease;
+}
+
+.form-input:focus {
+  border-color: var(--ink, #18181B);
+  outline: none;
+}
+
+.form-time-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.proposal-card {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-app, #FAFAFA);
+  animation: fadeSlideIn 200ms ease-out;
+}
+
+.proposal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #09090B);
+}
+
+.conflict-list {
+  margin-bottom: 10px;
+}
+
+.conflict-item {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 6px);
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #78350F;
+}
+
+.option-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  background: #FFFFFF;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.option-card:hover {
+  border-color: var(--border-strong, #D4D4D8);
+}
+
+.option-card.selected {
+  border-color: var(--ink, #18181B);
+  background: #FAFAFA;
+}
+
+.option-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary, #09090B);
+  font-variant-numeric: tabular-nums;
+}
+
+.option-reason {
+  font-size: 11.5px;
+  color: var(--text-muted, #71717A);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.proposal-meta {
+  font-size: 11px;
+  color: var(--text-muted, #71717A);
+  margin: 8px 0 10px;
+  line-height: 1.5;
+}
+
+.proposal-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proposal-actions > .btn:first-child {
+  flex: 1;
+  justify-content: center;
+}
+
+.workflow-note {
+  margin-top: 12px;
+  padding: 9px 10px;
+  background: var(--bg-subtle, #F4F4F5);
+  border: 1px solid var(--border-subtle, #E4E4E7);
+  border-radius: var(--radius-sm, 6px);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary, #52525B);
+}
+
+.schedule-success-banner {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 6px);
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+  font-size: 12px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   5. Real Mobile / Android TWA Full-Bleed Viewport (<= 640px)
+   ========================================================================== */
+
+@media (max-width: 640px) {
+  .topbar,
+  .phone-statusbar,
+  .phone-home-indicator {
+    display: none;
+  }
+
+  .container,
+  .container--mobile,
+  .mobile-wrapper {
+    padding: 0;
+    margin: 0;
+    max-width: 100%;
+  }
+
+  .phone-frame {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 100dvh;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
