@@ -14,10 +14,12 @@ DEFAULT_ALLOWED_HOSTS = [
     "collegiate-athletics-superapp-mvp.onrender.com",
     "localhost",
     "127.0.0.1",
+    "0.0.0.0",
     "localhost:8000",
     "127.0.0.1:8000",
     f"127.0.0.1:{PORT}",
     f"localhost:{PORT}",
+    f"0.0.0.0:{PORT}",
 ]
 
 allowed_hosts = list(

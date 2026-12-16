@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import sqlite3
 import urllib.error
 import urllib.request
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field
 
 APP_DIR = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("ATHLETICS_DB_PATH", APP_DIR / "athletics_demo.db"))
+logger = logging.getLogger("athletics.api")
 
 # Configurable demonstration threshold.
 # This is not a substitute for verifying current NCAA rules.
@@ -181,6 +184,19 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS proposals (
+                id TEXT PRIMARY KEY,
+                agent TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                payload TEXT NOT NULL
+            )
+            """
+        )
+
         row = conn.execute(
             "SELECT payload FROM app_state WHERE id=1"
         ).fetchone()
@@ -230,6 +246,104 @@ def audit(actor: str, action: str, details: dict):
                 json.dumps(details),
             ),
         )
+
+
+def save_proposal(
+    proposal_id: str,
+    agent: str,
+    kind: str,
+    payload: dict,
+    status: str = "pending",
+) -> dict:
+    created_at = datetime.now(timezone.utc).isoformat()
+    with connect_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO proposals (id, agent, kind, status, created_at, payload)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                proposal_id,
+                agent,
+                kind,
+                status,
+                created_at,
+                json.dumps(payload),
+            ),
+        )
+    return {
+        "id": proposal_id,
+        "agent": agent,
+        "kind": kind,
+        "status": status,
+        "created_at": created_at,
+        "payload": payload,
+    }
+
+
+def get_proposal(proposal_id: str) -> dict | None:
+    with connect_db() as conn:
+        row = conn.execute(
+            """
+            SELECT id, agent, kind, status, created_at, payload
+            FROM proposals
+            WHERE id = ?
+            """,
+            (proposal_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    record = dict(row)
+    record["payload"] = json.loads(record["payload"])
+    return record
+
+
+def list_proposals(
+    kind: str | None = None,
+    status: str = "pending",
+) -> list[dict]:
+    query = (
+        "SELECT id, agent, kind, status, created_at, payload "
+        "FROM proposals WHERE status = ?"
+    )
+    params: list[str] = [status]
+    if kind is not None:
+        query += " AND kind = ?"
+        params.append(kind)
+    query += " ORDER BY created_at DESC"
+
+    with connect_db() as conn:
+        rows = conn.execute(query, params).fetchall()
+
+    results = []
+    for row in rows:
+        record = dict(row)
+        record["payload"] = json.loads(record["payload"])
+        results.append(record)
+    return results
+
+
+def update_proposal_status(proposal_id: str, status: str) -> None:
+    with connect_db() as conn:
+        conn.execute(
+            "UPDATE proposals SET status = ? WHERE id = ?",
+            (status, proposal_id),
+        )
+
+
+def supersede_pending_proposals(
+    kind: str,
+    match_key: str,
+    match_value: str,
+) -> None:
+    for record in list_proposals(kind=kind, status="pending"):
+        if record["payload"].get(match_key) == match_value:
+            update_proposal_status(record["id"], "superseded")
+
+
+def clear_proposals() -> None:
+    with connect_db() as conn:
+        conn.execute("DELETE FROM proposals")
 
 
 state = load_state()
@@ -335,6 +449,11 @@ class ComplianceQuery(BaseModel):
     athlete_id: str
 
 
+class PricingApprovalRequest(BaseModel):
+    proposal_id: str
+    decision: Literal["approve", "reject"]
+
+
 # ============================================================
 # HEALTH AND DASHBOARD ENDPOINTS
 # ============================================================
@@ -385,6 +504,91 @@ def get_audit():
     return [dict(row) for row in rows]
 
 
+@app.get("/api/approvals")
+def get_pending_approvals():
+    approvals = []
+
+    for athlete in athletes:
+        if athlete.get("status") == "HITL Pending":
+            approvals.append(
+                {
+                    "id": f"a1-{athlete['id']}",
+                    "agent": "A1",
+                    "agent_name": "A1 Compliance Sentinel",
+                    "kind": "compliance_waiver",
+                    "status": "pending",
+                    "title": f"Weekly practice review: {athlete['name']}",
+                    "summary": (
+                        f"{athlete['cara_hours']}/{CARA_WEEKLY_LIMIT}h logged "
+                        "-> Director approval or cap required"
+                    ),
+                    "target_id": athlete["id"],
+                    "approve_endpoint": f"/api/athletes/{athlete['id']}/hitl",
+                    "details": {
+                        "athlete": athlete,
+                        "compliance_limit": CARA_WEEKLY_LIMIT,
+                    },
+                    "created_at": None,
+                }
+            )
+
+    for record in list_proposals(kind="schedule", status="pending"):
+        req = record["payload"].get("request", {})
+        athlete_name = record["payload"].get("athlete_name", "Athlete")
+        alternatives = record["payload"].get("alternatives", [])
+        approvals.append(
+            {
+                "id": record["id"],
+                "agent": "A2",
+                "agent_name": "A2 AI Schedule Assistant",
+                "kind": "schedule_change",
+                "status": record["status"],
+                "title": f"{req.get('title', 'Schedule commitment')} ({athlete_name})",
+                "summary": (
+                    f"{len(record['payload'].get('conflicts', []))} conflict(s) detected "
+                    f"-> {len(alternatives)} validated option(s) awaiting approval"
+                ),
+                "target_id": record["payload"].get("athlete_id"),
+                "approve_endpoint": "/api/schedule/approve",
+                "details": record["payload"],
+                "created_at": record["created_at"],
+            }
+        )
+
+    for record in list_proposals(kind="pricing", status="pending"):
+        details = record["payload"]
+        approvals.append(
+            {
+                "id": record["id"],
+                "agent": "A7",
+                "agent_name": "A7 Dynamic Yield Agent",
+                "kind": "ticket_reprice",
+                "status": record["status"],
+                "title": f"Ticket price change: {details.get('matchup', details.get('game_id'))}",
+                "summary": (
+                    f"${details.get('current_price')} -> ${details.get('proposed_price')} "
+                    f"({details.get('rationale', '')})"
+                ),
+                "target_id": details.get("game_id"),
+                "approve_endpoint": f"/api/games/{details.get('game_id')}/reprice/approve",
+                "details": details,
+                "created_at": record["created_at"],
+            }
+        )
+
+    counts = {
+        "A1": sum(1 for item in approvals if item["agent"] == "A1"),
+        "A2": sum(1 for item in approvals if item["agent"] == "A2"),
+        "A7": sum(1 for item in approvals if item["agent"] == "A7"),
+    }
+
+    return {
+        "count": len(approvals),
+        "counts": counts,
+        "approvals": approvals,
+    }
+
+
 # ============================================================
 # RESET DEMO
 # ============================================================
@@ -403,6 +607,7 @@ def reset_demo():
     state = fresh
 
     sync_state()
+    clear_proposals()
 
     audit(
         "demo",
@@ -485,7 +690,51 @@ def log_cara_hours(athlete_id: str, payload: HoursUpdate):
 
     log_agent("A1 Compliance Sentinel", message)
 
-    return athlete
+    hitl_required = athlete["status"] == "HITL Pending"
+    trace = {
+        "agent": "A1 Compliance Sentinel",
+        "summary": (
+            f"{athlete['name']} reached {athlete['cara_hours']}/{CARA_WEEKLY_LIMIT}h "
+            "-> locked into HITL Pending for Director review"
+            if hitl_required
+            else f"{athlete['name']} logged +{payload.extra_hours}h "
+            f"({athlete['cara_hours']}/{CARA_WEEKLY_LIMIT}h) -> within weekly limit"
+        ),
+        "steps": [
+            {
+                "stage": "Sense",
+                "detail": (
+                    f"Recorded +{payload.extra_hours}h for {athlete['name']} "
+                    f"(new total: {athlete['cara_hours']}h)."
+                ),
+                "status": "ok",
+            },
+            {
+                "stage": "Guardrail Check",
+                "detail": (
+                    f"Threshold check {athlete['cara_hours']}h >= {CARA_WEEKLY_LIMIT}h triggered."
+                    if hitl_required
+                    else f"Threshold check {athlete['cara_hours']}h < {CARA_WEEKLY_LIMIT}h passed."
+                ),
+                "status": "blocked" if hitl_required else "ok",
+            },
+            {
+                "stage": "HITL Gate",
+                "detail": (
+                    "Locked further hour logging (HTTP 409) until Director approves or caps."
+                    if hitl_required
+                    else "No human review required."
+                ),
+                "status": "pending" if hitl_required else "ok",
+            },
+        ],
+        "rejected_candidates": [],
+    }
+
+    return {
+        **athlete,
+        "trace": trace,
+    }
 
 
 @app.post("/api/athletes/{athlete_id}/hitl")
@@ -585,6 +834,7 @@ def gemini_assessment(athlete: dict) -> dict:
             "human_review_required": (
                 athlete["status"] == "HITL Pending"
             ),
+            "_rejected_candidates": [],
         }
 
     model = os.getenv(
@@ -607,7 +857,7 @@ def gemini_assessment(athlete: dict) -> dict:
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent?key={api_key}"
+        f"{model}:generateContent"
     )
 
     body = {
@@ -650,9 +900,14 @@ def gemini_assessment(athlete: dict) -> dict:
     request = urllib.request.Request(
         url,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
         method="POST",
     )
+
+    rejected_candidates = []
 
     try:
         with urllib.request.urlopen(
@@ -696,6 +951,17 @@ def gemini_assessment(athlete: dict) -> dict:
 
         # A pending Director review must never be removed
         # by an AI-generated response.
+        if (
+            athlete["status"] == "HITL Pending"
+            and parsed["human_review_required"] is False
+        ):
+            rejected_candidates.append(
+                {
+                    "candidate": "human_review_required=false",
+                    "reason": "Guardrail prevented LLM from clearing pending Director review.",
+                }
+            )
+
         parsed["human_review_required"] = (
             parsed["human_review_required"]
             or athlete["status"] == "HITL Pending"
@@ -705,22 +971,30 @@ def gemini_assessment(athlete: dict) -> dict:
             "provider": "gemini",
             "model": model,
             **parsed,
+            "_rejected_candidates": rejected_candidates,
         }
 
     except (
         urllib.error.URLError,
+        urllib.error.HTTPError,
         TimeoutError,
         KeyError,
         IndexError,
         ValueError,
     ) as exc:
+        logger.warning("A1 compliance Gemini call failed", exc_info=exc)
+        rejected_candidates.append(
+            {
+                "candidate": "gemini_response",
+                "reason": "LLM call or schema validation failed; deterministic fallback used.",
+            }
+        )
 
         return {
             "provider": "deterministic_fallback",
             "model": model,
             "assessment": (
-                "Gemini request could not be completed or validated "
-                f"({type(exc).__name__}). "
+                "Live AI assessment could not be completed or validated. "
                 f"Deterministic assessment: "
                 f"{athlete['cara_hours']}/{CARA_WEEKLY_LIMIT} demo hours."
             ),
@@ -738,6 +1012,7 @@ def gemini_assessment(athlete: dict) -> dict:
             "human_review_required": (
                 athlete["status"] == "HITL Pending"
             ),
+            "_rejected_candidates": rejected_candidates,
         }
 
 
@@ -755,6 +1030,58 @@ def assess_compliance(payload: ComplianceQuery):
         )
 
     assessment = gemini_assessment(athlete)
+    rejected_candidates = assessment.pop("_rejected_candidates", [])
+
+    trace = {
+        "agent": "A1 Compliance Sentinel",
+        "summary": (
+            f"Evaluated {athlete['name']} ({athlete['cara_hours']}/{CARA_WEEKLY_LIMIT}h) "
+            f"-> {assessment['risk_level']} risk "
+            + (
+                "-> Director approval required"
+                if assessment["human_review_required"]
+                else "-> monitoring"
+            )
+        ),
+        "steps": [
+            {
+                "stage": "Sense",
+                "detail": (
+                    f"Loaded {athlete['name']}: {athlete['cara_hours']}/{CARA_WEEKLY_LIMIT}h, "
+                    f"status={athlete['status']}."
+                ),
+                "status": "ok",
+            },
+            {
+                "stage": "Plan",
+                "detail": f"Generated risk assessment via {assessment['provider']}.",
+                "status": (
+                    "fallback"
+                    if assessment["provider"] == "deterministic_fallback"
+                    else "ok"
+                ),
+            },
+            {
+                "stage": "Guardrail Check",
+                "detail": (
+                    "Enforced immutable HITL Pending lock (LLM cannot override)."
+                    if athlete["status"] == "HITL Pending"
+                    else "Validated structured compliance output schema."
+                ),
+                "status": "blocked" if rejected_candidates else "ok",
+            },
+            {
+                "stage": "HITL Gate",
+                "detail": (
+                    "Director waiver or cap decision required."
+                    if assessment["human_review_required"]
+                    else "Advisory assessment only; no state mutated."
+                ),
+                "status": "pending" if assessment["human_review_required"] else "ok",
+            },
+        ],
+        "rejected_candidates": rejected_candidates,
+    }
 
     log_agent(
         "A1 Compliance Sentinel",
@@ -778,6 +1105,7 @@ def assess_compliance(payload: ComplianceQuery):
     return {
         "athlete": athlete,
         **assessment,
+        "trace": trace,
     }
 
 
@@ -802,51 +1130,220 @@ def run_dynamic_pricing(game_id: str):
     sold_ratio = (
         game["total_seats"] - game["seats_left"]
     ) / game["total_seats"]
+    old_price = game["current_price"]
+    rejected_candidates = []
 
     if sold_ratio >= 0.70:
-        new_price = min(
-            game["ceiling_price"],
-            int(game["current_price"] * 1.25),
-        )
+        raw_price = int(old_price * 1.25)
+        proposed_price = min(game["ceiling_price"], raw_price)
+        if raw_price > game["ceiling_price"]:
+            rejected_candidates.append(
+                {
+                    "candidate_price": raw_price,
+                    "reason": (
+                        f"Exceeded demo ceiling (${game['ceiling_price']}); "
+                        f"clamped to ${proposed_price}."
+                    ),
+                }
+            )
 
         reason = (
             f"High demand ({int(sold_ratio * 100)}% sold). "
-            f"Raised price within demo ceiling "
-            f"(${game['ceiling_price']})."
+            f"Proposed price increase from ${old_price} to ${proposed_price} "
+            f"within demo ceiling (${game['ceiling_price']})."
         )
 
     elif sold_ratio <= 0.40:
-        new_price = max(
-            game["floor_price"],
-            int(game["current_price"] * 0.85),
-        )
+        raw_price = int(old_price * 0.85)
+        proposed_price = max(game["floor_price"], raw_price)
+        if raw_price < game["floor_price"]:
+            rejected_candidates.append(
+                {
+                    "candidate_price": raw_price,
+                    "reason": (
+                        f"Below demo floor (${game['floor_price']}); "
+                        f"clamped to ${proposed_price}."
+                    ),
+                }
+            )
 
         reason = (
             f"Low velocity ({int(sold_ratio * 100)}% sold). "
-            f"Lowered price within demo floor "
-            f"(${game['floor_price']})."
+            f"Proposed price reduction from ${old_price} to ${proposed_price} "
+            f"within demo floor (${game['floor_price']})."
         )
 
     else:
-        new_price = game["current_price"]
+        proposed_price = old_price
         reason = "Demand balanced. Holding demo price."
 
-    old_price = game["current_price"]
-    game["current_price"] = new_price
+    proposal_id = str(uuid.uuid4())
+    supersede_pending_proposals("pricing", "game_id", game_id)
+    save_proposal(
+        proposal_id,
+        agent="A7",
+        kind="pricing",
+        payload={
+            "game_id": game_id,
+            "matchup": game["matchup"],
+            "current_price": old_price,
+            "proposed_price": proposed_price,
+            "floor_price": game["floor_price"],
+            "ceiling_price": game["ceiling_price"],
+            "sold_ratio": sold_ratio,
+            "rationale": reason,
+        },
+        status="pending",
+    )
 
-    sync_state()
+    trace = {
+        "agent": "A7 Dynamic Yield Agent",
+        "summary": (
+            f"{game['matchup']} ({int(sold_ratio * 100)}% sold) "
+            f"-> proposed ${old_price} -> ${proposed_price} -> awaiting approval"
+        ),
+        "steps": [
+            {
+                "stage": "Sense",
+                "detail": (
+                    f"{game['total_seats'] - game['seats_left']}/{game['total_seats']} "
+                    f"seats sold ({int(sold_ratio * 100)}% sell-through)."
+                ),
+                "status": "ok",
+            },
+            {
+                "stage": "Plan",
+                "detail": f"Rule engine computed target price ${proposed_price}.",
+                "status": "ok",
+            },
+            {
+                "stage": "Guardrail Check",
+                "detail": (
+                    f"Enforced [${game['floor_price']}, ${game['ceiling_price']}] price bounds."
+                ),
+                "status": "blocked" if rejected_candidates else "ok",
+            },
+            {
+                "stage": "HITL Gate",
+                "detail": "Pricing proposal persisted to SQLite; awaiting approval.",
+                "status": "pending",
+            },
+        ],
+        "rejected_candidates": rejected_candidates,
+    }
 
     log_agent(
         "A7 Dynamic Yield Agent",
         (
-            f"{game['matchup']}: "
-            f"${old_price} -> ${new_price}. {reason}"
+            f"{game['matchup']}: proposed ${old_price} -> ${proposed_price} "
+            f"(pending approval). {reason}"
         ),
     )
 
+    audit(
+        "A7_agent",
+        "reprice_proposed",
+        {
+            "game_id": game_id,
+            "proposal_id": proposal_id,
+            "current_price": old_price,
+            "proposed_price": proposed_price,
+        },
+    )
+
     return {
+        "proposal_id": proposal_id,
+        "status": "pending",
+        "requires_approval": True,
         "game": game,
+        "current_price": old_price,
+        "proposed_price": proposed_price,
         "rationale": reason,
+        "trace": trace,
+    }
+
+
+@app.post("/api/games/{game_id}/reprice/approve")
+@app.post("/games/{game_id}/reprice/approve")
+def approve_dynamic_pricing(game_id: str, payload: PricingApprovalRequest):
+    record = get_proposal(payload.proposal_id)
+
+    if (
+        record is None
+        or record["kind"] != "pricing"
+        or record["status"] != "pending"
+        or record["payload"].get("game_id") != game_id
+    ):
+        raise HTTPException(
+            status_code=404,
+            detail="Pricing proposal not found or already processed.",
+        )
+
+    game = next(
+        (g for g in games if g["id"] == game_id),
+        None,
+    )
+
+    if game is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Game not found",
+        )
+
+    old_price = game["current_price"]
+    proposed_price = record["payload"]["proposed_price"]
+
+    if payload.decision == "approve":
+        bounded_price = max(
+            game["floor_price"],
+            min(game["ceiling_price"], proposed_price),
+        )
+        game["current_price"] = bounded_price
+        sync_state()
+        update_proposal_status(payload.proposal_id, "approved")
+
+        audit(
+            "director_demo",
+            "reprice_approved",
+            {
+                "game_id": game_id,
+                "proposal_id": payload.proposal_id,
+                "price_before": old_price,
+                "price_after": bounded_price,
+            },
+        )
+        log_agent(
+            "A7 Dynamic Yield Agent",
+            f"{game['matchup']}: approved ${old_price} -> ${bounded_price}.",
+        )
+        message = f"Approved price update to ${bounded_price}."
+        final_status = "approved"
+    else:
+        update_proposal_status(payload.proposal_id, "rejected")
+        audit(
+            "director_demo",
+            "reprice_rejected",
+            {
+                "game_id": game_id,
+                "proposal_id": payload.proposal_id,
+                "price_kept": old_price,
+                "rejected_price": proposed_price,
+            },
+        )
+        log_agent(
+            "A7 Dynamic Yield Agent",
+            f"{game['matchup']}: rejected ${proposed_price}; kept ${old_price}.",
+        )
+        message = f"Rejected price proposal; ticket price remains ${old_price}."
+        final_status = "rejected"
+
+    return {
+        "status": final_status,
+        "proposal_id": payload.proposal_id,
+        "game": game,
+        "price_before": old_price,
+        "price_after": game["current_price"],
+        "message": message,
     }
 
 
@@ -944,16 +1441,92 @@ async def fan_concierge(query: FanQuery):
             f"Fan question: {query.message}"
         )
 
+        tools_executed = result.get("tools_executed", [])
+        tool_calls = result.get("tool_calls", [])
+        rejected_candidates = result.get("rejected_candidates", [])
+
+        trace = {
+            "agent": "A9 AI Fan Concierge",
+            "summary": (
+                f"Answered fan query using {len(tools_executed)} MCP tool call(s) "
+                "-> booking kept as explicit UI action"
+            ),
+            "steps": [
+                {
+                    "stage": "Sense",
+                    "detail": f"Received fan query ({len(query.message)} chars).",
+                    "status": "ok",
+                },
+                {
+                    "stage": "Plan",
+                    "detail": (
+                        f"Executed MCP tools: {', '.join(tools_executed)}."
+                        if tools_executed
+                        else "Answered directly via Gemini without MCP tool invocation."
+                    ),
+                    "tools": tool_calls,
+                    "status": "ok",
+                },
+                {
+                    "stage": "Guardrail Check",
+                    "detail": (
+                        "Enforced MCP read-only allowlist (mutating booking tool excluded)."
+                    ),
+                    "status": "blocked" if rejected_candidates else "ok",
+                },
+                {
+                    "stage": "HITL Gate",
+                    "detail": "Fan must click Book Demo Ticket in UI to reserve seats.",
+                    "status": "ok",
+                },
+            ],
+            "rejected_candidates": rejected_candidates,
+        }
+
         return {
             "answer": result["answer"],
             "provider": result.get("provider", "unknown"),
             "model": result.get("model"),
-            "tools_executed": result.get("tools_executed", []),
+            "tools_executed": tools_executed,
             "mode": "live",
+            "trace": trace,
         }
 
     except Exception as exc:
+        logger.warning("A9 Fan Concierge live call failed", exc_info=exc)
         # Clearly labelled deterministic fallback.
+        trace = {
+            "agent": "A9 AI Fan Concierge",
+            "summary": (
+                "Live MCP concierge unavailable. "
+                "Using deterministic fallback guidance."
+            ),
+            "steps": [
+                {
+                    "stage": "Sense",
+                    "detail": f"Received fan query ({len(query.message)} chars).",
+                    "status": "ok",
+                },
+                {
+                    "stage": "Plan",
+                    "detail": "Live AI service unavailable; switched to deterministic fallback.",
+                    "tools": [],
+                    "status": "fallback",
+                },
+                {
+                    "stage": "Guardrail Check",
+                    "detail": "Read-only fallback response; no ticket state mutated.",
+                    "status": "ok",
+                },
+                {
+                    "stage": "HITL Gate",
+                    "detail": "Fan must use UI listings to book demo tickets.",
+                    "status": "ok",
+                },
+            ],
+            "rejected_candidates": [],
+        }
+
         return {
             "answer": (
                 "The live AI concierge is temporarily unavailable. "
@@ -964,5 +1537,6 @@ async def fan_concierge(query: FanQuery):
             "model": None,
             "tools_executed": [],
             "mode": "fallback",
-            "error": type(exc).__name__,
+            "error": "live_concierge_unavailable",
+            "trace": trace,
         }

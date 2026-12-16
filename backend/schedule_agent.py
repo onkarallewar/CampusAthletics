@@ -20,7 +20,6 @@ router = APIRouter(
 )
 
 DEMO_DATE = "2026-12-14"
-PROPOSALS = {}
 
 
 # ---------------------------------------------------------
@@ -256,9 +255,10 @@ def _gemini_options(
 ) -> tuple:
 
     api_key = os.getenv("GEMINI_API_KEY")
+    rejected_candidates = []
 
     if not api_key:
-        return fallback, "deterministic_fallback"
+        return fallback, "deterministic_fallback", rejected_candidates
 
     model = os.getenv(
         "GEMINI_MODEL",
@@ -399,40 +399,73 @@ def _gemini_options(
         ]
 
         for option in raw_options[:3]:
+            raw_start = str(option.get("start_time", ""))
+            raw_end = str(option.get("end_time", ""))
+            slot_label = f"{raw_start}-{raw_end}"
 
-            start = _minutes(option["start_time"])
-            end = _minutes(option["end_time"])
+            try:
+                start = _minutes(raw_start)
+                end = _minutes(raw_end)
+            except (ValueError, TypeError):
+                rejected_candidates.append({
+                    "slot": slot_label,
+                    "reason": "Invalid 24-hour HH:MM time format returned by AI.",
+                })
+                continue
 
             # Validate duration.
             if end - start != duration:
+                rejected_candidates.append({
+                    "slot": slot_label,
+                    "reason": (
+                        f"Duration mismatch ({end - start} min vs "
+                        f"required {duration} min)."
+                    ),
+                })
                 continue
 
             # Validate operating hours.
             if start < 7 * 60 or end > 20 * 60:
+                rejected_candidates.append({
+                    "slot": slot_label,
+                    "reason": "Outside allowed 07:00-20:00 scheduling hours.",
+                })
                 continue
 
             # Validate against ALL existing events.
-            if any(
-                _overlaps(
-                    start,
-                    end,
-                    busy_start,
-                    busy_end,
-                )
-                for busy_start, busy_end in busy
-            ):
+            colliding = next(
+                (
+                    item
+                    for item in busy_intervals
+                    if _overlaps(
+                        start,
+                        end,
+                        _minutes(item["start_time"]),
+                        _minutes(item["end_time"]),
+                    )
+                ),
+                None,
+            )
+            if colliding is not None:
+                rejected_candidates.append({
+                    "slot": slot_label,
+                    "reason": (
+                        f"Overlaps {colliding['title']} "
+                        f"({colliding['start_time']}-{colliding['end_time']})."
+                    ),
+                })
                 continue
 
             valid.append({
-                "start_time": option["start_time"],
-                "end_time": option["end_time"],
+                "start_time": raw_start,
+                "end_time": raw_end,
                 "reason": str(
                     option.get("reason", "")
                 )[:300],
             })
 
         if valid:
-            return valid, "gemini"
+            return valid, "gemini", rejected_candidates
 
     except (
         urllib.error.URLError,
@@ -443,12 +476,15 @@ def _gemini_options(
         ValueError,
         TypeError,
         AttributeError,
-    ):
-        pass
+    ) as exc:
+        rejected_candidates.append({
+            "slot": "gemini_response",
+            "reason": f"AI response validation fallback ({type(exc).__name__}).",
+        })
 
     # If Gemini fails or returns invalid options,
     # use deterministic alternatives.
-    return fallback, "deterministic_fallback"
+    return fallback, "deterministic_fallback", rejected_candidates
 
 
 # ---------------------------------------------------------
@@ -514,6 +550,16 @@ def analyze_schedule(payload: ScheduleRequest):
     # Detect existing conflicts.
     conflicts = _get_conflicts(request_data)
 
+    rejected_candidates = []
+    for conflict in conflicts:
+        rejected_candidates.append({
+            "slot": f"{request_data['start_time']}-{request_data['end_time']}",
+            "reason": (
+                f"Overlaps {conflict['title']} "
+                f"({conflict['start_time']}-{conflict['end_time']})."
+            ),
+        })
+
     # If there are no conflicts, retain the requested time.
     if not conflicts:
 
@@ -539,19 +585,80 @@ def analyze_schedule(payload: ScheduleRequest):
         )
 
         # Ask Gemini to improve the suggestions.
-        alternatives, provider = _gemini_options(
+        alternatives, provider, ai_rejected = _gemini_options(
             request_data,
             conflicts,
             fallback,
         )
+        rejected_candidates.extend(ai_rejected)
 
-    # Create a proposal. Nothing is added to the schedule yet.
+    # Create and persist a proposal in SQLite. Nothing is added to the schedule yet.
     proposal_id = str(uuid.uuid4())
 
-    PROPOSALS[proposal_id] = {
-        "request": request_data,
-        "conflicts": conflicts,
-        "alternatives": alternatives,
+    app.save_proposal(
+        proposal_id,
+        agent="A2",
+        kind="schedule",
+        payload={
+            "athlete_id": payload.athlete_id,
+            "athlete_name": athlete["name"],
+            "request": request_data,
+            "conflicts": conflicts,
+            "alternatives": alternatives,
+            "rejected_candidates": rejected_candidates,
+            "provider": provider,
+        },
+        status="pending",
+    )
+
+    if conflicts:
+        first_conflict = conflicts[0]["title"]
+        trace_summary = (
+            f"Detected overlap with {first_conflict} -> "
+            f"validated {len(alternatives)} open slot(s) -> waiting for approval"
+        )
+    else:
+        trace_summary = (
+            "No schedule conflicts detected -> requested slot ready for approval"
+        )
+
+    trace = {
+        "agent": "A2 AI Schedule Assistant",
+        "summary": trace_summary,
+        "steps": [
+            {
+                "stage": "Sense",
+                "detail": (
+                    f"Checked {request_data['date']} "
+                    f"{request_data['start_time']}-{request_data['end_time']} "
+                    f"for {athlete['name']} against existing events."
+                ),
+                "status": "ok",
+            },
+            {
+                "stage": "Plan",
+                "detail": (
+                    f"Generated {len(alternatives)} candidate slot(s) via {provider}."
+                    if conflicts
+                    else "Requested time is open; no rescheduling needed."
+                ),
+                "status": "fallback" if provider == "deterministic_fallback" else "ok",
+            },
+            {
+                "stage": "Guardrail Check",
+                "detail": (
+                    f"Validated duration, 07:00-20:00 bounds, and zero overlaps "
+                    f"({len(rejected_candidates)} rejected)."
+                ),
+                "status": "blocked" if rejected_candidates else "ok",
+            },
+            {
+                "stage": "HITL Gate",
+                "detail": "Proposal saved in SQLite; awaiting explicit user approval.",
+                "status": "pending",
+            },
+        ],
+        "rejected_candidates": rejected_candidates,
     }
 
     # Agent activity log.
@@ -574,6 +681,7 @@ def analyze_schedule(payload: ScheduleRequest):
             "title": payload.title,
             "conflict_count": len(conflicts),
             "provider": provider,
+            "proposal_id": proposal_id,
         },
     )
 
@@ -583,6 +691,8 @@ def analyze_schedule(payload: ScheduleRequest):
         "conflicts": conflicts,
         "has_conflicts": bool(conflicts),
         "alternatives": alternatives,
+        "rejected_candidates": rejected_candidates,
+        "trace": trace,
         "provider": provider,
         "model": (
             os.getenv(
@@ -613,9 +723,13 @@ def approve_schedule(payload: ApprovalRequest):
 
     app = _main()
 
-    proposal = PROPOSALS.get(payload.proposal_id)
+    record = app.get_proposal(payload.proposal_id)
 
-    if proposal is None:
+    if (
+        record is None
+        or record["kind"] != "schedule"
+        or record["status"] != "pending"
+    ):
         raise HTTPException(
             status_code=404,
             detail=(
@@ -623,6 +737,8 @@ def approve_schedule(payload: ApprovalRequest):
                 "Analyze again."
             ),
         )
+
+    proposal = record["payload"]
 
     alternatives = proposal["alternatives"]
 
@@ -716,8 +832,8 @@ def approve_schedule(payload: ApprovalRequest):
         ),
     )
 
-    # Remove the processed proposal.
-    del PROPOSALS[payload.proposal_id]
+    # Mark the processed proposal as approved in SQLite.
+    app.update_proposal_status(payload.proposal_id, "approved")
 
     return {
         "status": "approved_demo",
